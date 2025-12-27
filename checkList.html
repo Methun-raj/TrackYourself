@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Smart Habit Tracker</title>
+<meta charset="utf-8">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body{font-family:Arial;background:#eef6ff;margin:0;}
+.header{background:#27ae60;color:white;text-align:center;
+font-size:26px;font-weight:bold;padding:14px;}
+.container{padding:20px;}
+
+table{width:100%;border-collapse:collapse;font-size:12px;}
+th,td{border:1px solid #ccc;padding:5px;text-align:center;}
+.mainHead{background:#1f7a3a;color:white;font-weight:bold;}
+.dayName{background:#a5d6a7;font-weight:bold;}
+
+button{padding:8px;background:#27ae60;color:white;border:none;border-radius:6px;}
+.deleteBtn{background:#e74c3c;color:white;border:none;padding:4px 8px;border-radius:6px;}
+
+.box{
+ background:white;
+ padding:10px;
+ border-radius:10px;
+ box-shadow:0 3px 10px rgba(0,0,0,.2);
+ margin-top:20px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="header">SMART HABIT TRACKER</div>
+
+<div class="container">
+
+<!-- MONTH + YEAR -->
+<select id="month" onchange="buildCalendar()"></select>
+<select id="year" onchange="buildCalendar()"></select>
+
+<br><br>
+
+<!-- TABLE -->
+<table>
+<thead id="thead"></thead>
+<tbody id="tbody"></tbody>
+</table>
+
+<br>
+<button onclick="addHabit()">+ Add Habit</button>
+
+
+<!-- STREAK -->
+<div class="box">
+<h3>🔥 Streak Tracker</h3>
+<b>Current Streak:</b> <span id="streakNow">0</span> Days<br>
+<b>Longest Streak:</b> <span id="streakBest">0</span> Days
+</div>
+
+<!-- DAILY BAR CHART -->
+<div class="box">
+<h3>📊 Daily Completed Bar Chart</h3>
+<canvas id="barChart"></canvas>
+</div>
+
+<!-- YEAR SUMMARY -->
+<div class="box">
+<h3>📆 Yearly Performance</h3>
+
+<select id="yearSummary" onchange="buildYearSummary()"></select>
+<canvas id="yearChart"></canvas>
+</div>
+
+</div>
+
+<script>
+// ================= LOCAL STORAGE =================
+let habits = JSON.parse(localStorage.getItem("smartHabits")) || {};
+function save(){localStorage.setItem("smartHabits",JSON.stringify(habits));}
+
+// ================= STREAK DATA =================
+let streakData = JSON.parse(localStorage.getItem("streakData")) || {
+ longestStreak:0,
+ currentStreak:0
+};
+function saveStreak(){localStorage.setItem("streakData",JSON.stringify(streakData));}
+
+// ================= MONTH + YEAR =================
+let months=["January","February","March","April","May","June",
+"July","August","September","October","November","December"];
+
+let monthSel=document.getElementById("month");
+months.forEach((m,i)=>monthSel.innerHTML+=`<option value="${i}">${m}</option>`);
+
+let yearSel=document.getElementById("year");
+let now=new Date();
+for(let y=now.getFullYear()-3;y<=now.getFullYear()+3;y++)
+ yearSel.innerHTML+=`<option>${y}</option>`;
+
+monthSel.value=now.getMonth();
+yearSel.value=now.getFullYear();
+
+const daysLabel=["SUN","MON","TUE","WED","THU","FRI","SAT"];
+let thead=document.getElementById("thead");
+let tbody=document.getElementById("tbody");
+
+function key(){return yearSel.value+"-"+monthSel.value;}
+
+// ================= BUILD CALENDAR =================
+function buildCalendar(){
+ let month=parseInt(monthSel.value);
+ let year=parseInt(yearSel.value);
+
+ let daysInMonth=new Date(year,month+1,0).getDate();
+ let firstDay=new Date(year,month,1).getDay();
+
+ let calendar=[];
+ let d=1;
+ for(let w=0;w<5;w++){
+   let week=[];
+   for(let i=0;i<7;i++){
+     if((w===0 && i<firstDay) || d>daysInMonth) week.push("");
+     else week.push(d++);
+   }
+   calendar.push(week);
+ }
+
+let h1=`<tr class="mainHead">
+<th>S/N</th><th>Habit</th>
+<th colspan="7">Week 1</th>
+<th colspan="7">Week 2</th>
+<th colspan="7">Week 3</th>
+<th colspan="7">Week 4</th>
+<th colspan="7">Week 5</th>
+<th>Completed</th><th>Total</th><th>Delete</th>
+</tr>`;
+
+let h2=`<tr class="dayName">
+<td></td><td></td>
+${Array(5).fill(daysLabel.map(d=>`<td>${d}</td>`).join("")).join("")}
+<td></td><td></td><td></td>
+</tr>`;
+
+let h3=`<tr><td></td><td></td>`;
+calendar.forEach(week=>week.forEach(d=>h3+=`<td>${d||""}</td>`));
+h3+=`<td></td><td></td><td></td></tr>`;
+
+thead.innerHTML=h1+h2+h3;
+
+if(!habits[key()]) habits[key()] = [];
+loadHabits(daysInMonth,calendar);
+loadYearSummarySelector();
+buildYearSummary();
+calculateStreak();
+}
+
+// ================= HABIT ROWS =================
+function loadHabits(daysInMonth,calendar){
+ tbody.innerHTML="";
+
+ habits[key()].forEach((h,i)=>{
+ if(!h.days || h.days.length !== daysInMonth)
+     h.days = Array(daysInMonth).fill(false);
+
+ let tr=document.createElement("tr");
+ let html=`<td>${i+1}</td>
+<td><input value="${h.name}" onchange="rename(${i},this.value)"></td>`;
+
+ calendar.forEach(week=>{
+  week.forEach(cell=>{
+   if(cell==="") html+=`<td></td>`;
+   else{
+    html+=`<td><input type="checkbox"
+     ${h.days[cell-1]?"checked":""}
+     onclick="toggle(${i},${cell-1})"></td>`;
+   }
+  });
+ });
+
+ let done=h.days.filter(v=>v).length;
+
+ html+=`<td>${done}</td>
+<td>${daysInMonth}</td>
+<td><button class="deleteBtn" onclick="delHabit(${i})">X</button></td>`;
+
+ tr.innerHTML=html;
+ tbody.appendChild(tr);
+ });
+
+ save();
+ updateBarChart();
+}
+
+// CRUD
+function addHabit(){habits[key()].push({name:"Enter Habit",days:[]});save();buildCalendar();}
+function rename(i,val){habits[key()][i].name=val;save();}
+function delHabit(i){habits[key()].splice(i,1);save();buildCalendar();}
+function toggle(i,d){
+ habits[key()][i].days[d]=!habits[key()][i].days[d];
+ save();
+ updateBarChart();
+ calculateStreak();
+ buildYearSummary();
+}
+
+// ================= DAILY BAR CHART =================
+let barChart=new Chart(document.getElementById("barChart"),{
+ type:"bar",
+ data:{labels:[],datasets:[{
+  label:"Completed per Day",
+  backgroundColor:"#27ae60",
+  data:[]
+ }]},
+ options:{responsive:true}
+});
+
+function updateBarChart(){
+ let month=parseInt(monthSel.value);
+ let year=parseInt(yearSel.value);
+ let daysInMonth=new Date(year,month+1,0).getDate();
+ let perDay=Array(daysInMonth).fill(0);
+
+ habits[key()].forEach(h=>{
+  h.days.forEach((v,i)=>{if(v) perDay[i]++;});
+ });
+
+ barChart.data.labels=[...Array(daysInMonth)].map((_,i)=>i+1);
+ barChart.data.datasets[0].data=perDay;
+ barChart.update();
+}
+
+// ================= YEARLY SUMMARY =================
+let yearChart = new Chart(document.getElementById("yearChart"),{
+ type:"bar",
+ data:{
+  labels:["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],
+  datasets:[{label:"Completed Habits",backgroundColor:"#3498db",data:[]}]
+ },
+ options:{responsive:true}
+});
+
+function loadYearSummarySelector(){
+ let sel=document.getElementById("yearSummary");
+ sel.innerHTML="";
+ for(let y=now.getFullYear()-3;y<=now.getFullYear()+3;y++)
+  sel.innerHTML+=`<option>${y}</option>`;
+ sel.value=yearSel.value;
+}
+
+function buildYearSummary(){
+ let year=document.getElementById("yearSummary").value;
+ let results=Array(12).fill(0);
+
+ Object.keys(habits).forEach(k=>{
+  let [y,m]=k.split("-");
+  if(y !== year) return;
+
+  habits[k].forEach(h=>{
+   h.days.forEach(d=>{if(d) results[parseInt(m)]++;});
+  });
+ });
+
+ yearChart.data.datasets[0].data=results;
+ yearChart.update();
+}
+
+// ================= STREAK =================
+function calculateStreak() {
+ let keys = Object.keys(habits).sort();
+ let streak = 0;
+ let longest = streakData.longestStreak;
+
+ keys.forEach(k=>{
+  let monthData = habits[k];
+  if(!monthData) return;
+
+  let days = monthData[0]?.days?.length || 0;
+
+  for(let d=0; d<days; d++){
+   let allDone = monthData.every(h=>h.days[d] === true);
+
+   if(allDone){
+     streak++;
+     longest = Math.max(longest, streak);
+   } else streak = 0;
+  }
+ });
+
+ streakData.currentStreak = streak;
+ streakData.longestStreak = longest;
+ saveStreak();
+
+ document.getElementById("streakNow").innerText = streakData.currentStreak;
+ document.getElementById("streakBest").innerText = streakData.longestStreak;
+}
+
+// INIT
+buildCalendar();
+</script>
+
+</body>
+</html>
